@@ -40,6 +40,28 @@ def _analyzer():
     return _kiwi
 
 
+def spec_heading_hint(title: str) -> str:
+    """기술 명세서 제목에서 줄일 만한 조사만 찾는다. 결과·정의 등은 한 낱말이다."""
+    if re.search(r"\b간\b|(?:비교|관계|차이|대조)$", title):
+        return ""
+    tokens = _analyzer().tokenize(title)
+    for t in tokens:
+        if t.form not in ("과", "와") or t.tag not in ("JC", "JKB"):
+            continue
+        tail = title[t.end:].strip()
+        # ‘장비와의 통신’은 상대를 나타낸다. ‘검사 결과의 보관’에서 결과는 명사다.
+        if tail.startswith("의 "):
+            return ""
+        if re.match(r"(?:비교|대조|연결|연동)\b", tail):
+            continue
+        if t.tag == "JKB" and len(tail.split()) < 2:
+            continue
+        return "한 절차는 대표 동작으로, 대등한 항목은 ‘·’, 독립 주제는 ‘및’으로 묶을 수 있는지 검토"
+    if any(t.tag == "JKG" and t.form == "의" for t in tokens):
+        return "주체와 대상이 분명하면 ‘의’ 생략 검토"
+    return ""
+
+
 # ── 규칙 적재 ──────────────────────────────────────────────────────
 
 def _rows(block: str):

@@ -6,6 +6,7 @@ lint.py — 한국어 보고 문서의 문체 규약 검사기.
     python lint.py dist/보고서.html --json
     python lint.py 초안.md --fix
     python lint.py 보고서.md --heuristic
+    python lint.py 명세서.md --spec-headings
     python lint.py 보고서.md --format github
     python lint.py 보고서.md --format sarif
 
@@ -16,7 +17,7 @@ lint.py — 한국어 보고 문서의 문체 규약 검사기.
 
     고침   기계적으로 교정할 수 있는 어미
     검토   문맥을 보고 선택하는 치환 규칙
-    제목   서술형·의문형·관형절형 제목
+    제목   서술형·의문형·관형절형 제목, --spec-headings 지정 시 명세서 제목의 조사
     의심   --heuristic에서만 활성화되는 collocation
 
 Markdown의 일반 표는 검사한다. 나쁜 예를 가르치는 teaching table, 코드 블록,
@@ -406,8 +407,10 @@ def html_headings(text: str):
     for m in HTML_H.finditer(masked):
         if EXEMPT in m.group(0):
             continue
-        title = TAG.sub(" ", m.group(2))
-        yield masked.count("\n", 0, m.start()) + 1, title
+        # ‘<a>검사</a>와’의 조사는 앞말에 붙이고, 인접한 제목 요소의 경계는 유지한다.
+        title = re.sub(r"(?:</\w+\s*>)+(?=[과와의](?:\s|<|$))", "", m.group(2))
+        col = m.start() - masked.rfind("\n", 0, m.start())
+        yield masked.count("\n", 0, m.start()) + 1, col, TAG.sub(" ", title)
 
 
 def visible_segments(text: str, html: bool):
@@ -439,8 +442,9 @@ def _matches(rule: dict, line: str):
 
 def lint(text: str, name: str = "-", rules=None, html: bool = False,
          all_stems: bool = False, heuristic: bool = False,
-         use_morph: bool = True) -> list[Finding]:
+         use_morph: bool = True, spec_headings: bool = False) -> list[Finding]:
     rules = load_rules() if rules is None else rules
+    spec_headings = spec_headings and use_morph and morph_ready()
     out = []
 
     for i, context, line in visible_segments(text, html):
@@ -455,11 +459,11 @@ def lint(text: str, name: str = "-", rules=None, html: bool = False,
                 ))
 
         if not html and context == "heading":
-            out += _heading_finding(name, i, heading_title(line))
+            out += _heading_finding(name, i, heading_title(line), spec_headings)
 
     if html:
-        for i, raw_title in html_headings(text):
-            out += _heading_finding(name, i, heading_title(raw_title))
+        for i, col, raw_title in html_headings(text):
+            out += _heading_finding(name, i, heading_title(raw_title), spec_headings, col)
 
     segments = list(visible_segments(text, html))
     out += _emoji_findings(name, segments)
@@ -641,17 +645,17 @@ def _heading_echo_findings(name, segments) -> list[Finding]:
     return out
 
 
-def _heading_finding(name, line_no, title) -> list[Finding]:
+def _heading_finding(name, line_no, title, spec_headings, col=1) -> list[Finding]:
     """§1.1 — 제목은 명사구다. 서술형 · 의문형 · 절 형태를 잡는다."""
     if not title or not re.search(r"[가-힣]", title):
         return []
-    if not (BAD_HEADING.search(title) or QUESTION_OPENER.match(title)
-            or CLAUSAL_HEADING.search(title)):
-        return []
-    return [Finding(
-        name, line_no, 1, "제목", "§1.1 제목은 명사구", title,
-        "명사구로 고친다", title[:80], "KRS-1.1-HEADING", title,
-    )]
+    if BAD_HEADING.search(title) or QUESTION_OPENER.match(title) or CLAUSAL_HEADING.search(title):
+        return [Finding(name, line_no, col, "제목", "§1.1 제목은 명사구", title,
+                        "명사구로 고친다", title[:80], "KRS-1.1-HEADING", title)]
+    if spec_headings and (hint := morph.spec_heading_hint(QUOTED.sub(_blank, title))):
+        return [Finding(name, line_no, col, "제목", "§1.1 기술 명세서 제목", title,
+                        hint, title[:80], "KRS-1.1-SPEC", title)]
+    return []
 
 
 def _morph_findings(text, name, html, all_stems) -> list[Finding]:
@@ -872,6 +876,7 @@ def main(argv=None) -> int:
     ap.add_argument("--json", action="store_true", help="--format json의 하위 호환 alias")
     ap.add_argument("--format", choices=FORMATS, default="text", help="출력 형식")
     ap.add_argument("--heuristic", action="store_true", help="software collocation 의심 규칙 포함")
+    ap.add_argument("--spec-headings", action="store_true", help="기술 명세서 제목의 조사 검토")
     ap.add_argument("--tier", choices=TIERS, action="append", help="이 갈래만 검사")
     ap.add_argument("--all", action="store_true", dest="all_stems",
                     help="형태소 검사에서 주의 어간까지 본다. 정당한 용법이 많아 기본은 제외한다")
@@ -882,6 +887,8 @@ def main(argv=None) -> int:
                     help="형태소 검사를 의도적으로 생략한다. 생략을 결과에 미수행으로 기록하지 않는다")
     args = ap.parse_args(argv)
 
+    if args.spec_headings and args.no_morph:
+        ap.error("--spec-headings에는 형태소 검사가 필요하다")
     if args.json and args.format not in ("text", "json"):
         ap.error("--json과 다른 --format을 함께 사용할 수 없다")
     output_format = "json" if args.json else args.format
@@ -918,7 +925,7 @@ def main(argv=None) -> int:
                 fixed_paths.append((str(path), count))
 
         found += lint(text, str(path), rules, html, args.all_stems, include_heuristics,
-                      use_morph=not args.no_morph)
+                      use_morph=not args.no_morph, spec_headings=args.spec_headings)
 
     if args.tier:
         found = [f for f in found if f.tier in args.tier]

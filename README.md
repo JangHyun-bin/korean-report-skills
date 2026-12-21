@@ -1,6 +1,6 @@
 <img src="docs/assets/logo.svg" width="30" align="middle" alt=""> <b>korean-report-skills</b>
 
-[![tests](https://img.shields.io/badge/tests-564%20tests-3fb950)](../../actions)
+[![tests](https://img.shields.io/badge/tests-569%20tests-3fb950)](../../actions)
 [![release](https://img.shields.io/badge/release-v1.20.1-0066cc)](../../releases)
 [![plugin](https://img.shields.io/badge/plugin-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20OpenCode-8957e5)](INSTALL.md)
 [![license](https://img.shields.io/badge/license-Apache--2.0-d29922)](LICENSE)
@@ -170,7 +170,7 @@ npx korean-report-skills --remove        # 복사한 스킬 제거
 |---|---|
 | 고침 | 검증된 어미 활용형이며 `--fix`로 수정 가능 |
 | 검토 | 문맥을 확인한 뒤 선택해야 하는 표현 |
-| 제목 | 명사구가 아닌 제목 |
+| 제목 | 명사구가 아닌 제목과 `--spec-headings` 지정 시 기술 명세서의 조사 검토 후보 |
 | 의심 | `--heuristic`에서만 확인하는 문맥 의존 표현 |
 | 형태 | 형태소로 판정하는 어간·활용·어체 혼용 |
 | 서식 | 문장이 아니라 마크업의 결함 — 이모지, 라벨 목록, 제목 되풀이 |

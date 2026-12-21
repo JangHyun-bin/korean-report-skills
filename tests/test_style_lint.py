@@ -118,6 +118,54 @@ def test_concise_noun_phrase_headings_pass(title):
     assert not run(f"## {title}\n"), f"이미 명사구인 제목을 걸었다: {title}"
 
 
+def test_spec_headings_are_opt_in_and_review_only(tmp_path, capsys):
+    text = "## 검사와 보정의 적용 범위\n\n설비의 검출 범위와 검사 기준을 확인한다.\n"
+    doc = tmp_path / "spec.md"
+    doc.write_text(text, encoding="utf-8")
+    assert not run(text)
+    assert lint.main([str(doc), "--spec-headings", "--fix", "--tier", "제목", "--json"]) == 1
+    found = json.loads(capsys.readouterr().out)["findings"]
+    assert [(f["line"], f["rule_id"]) for f in found] == [(1, "KRS-1.1-SPEC")]
+    assert doc.read_text(encoding="utf-8") == text
+
+
+def test_spec_headings_check_inline_html_and_distinguish_adjacent_titles():
+    a = "<h2><a>검사</a>와 보정</h2>"
+    b = "<h3>설비의 <em>검출 범위</em></h3>"
+    html = a + b + "<p>설비의 검사</p><h4>「검사와 보정」</h4><pre><h2>공정과 설비</h2></pre>"
+    found = lint.lint(html, html=True, spec_headings=True)
+    assert [(f.col, f.found) for f in found] == [(1, "검사와 보정"), (len(a) + 1, "설비의 검출 범위")]
+    split = "<h2><span>확인하는</span><span>방법</span></h2>"
+    assert [f.rule_id for f in run(split, html=True)] == ["KRS-1.1-HEADING"]
+
+
+def test_spec_headings_preserve_terms_relations_and_exemptions():
+    text = """# 검사 결과 및 효과 분석
+## 용어 정의
+## 검사·보정 절차
+## 기준값과의 비교
+## 측정값과 오차의 관계
+## 계측 장비와 제어 장치 간 통신
+## 측정 장비와 연결
+## 측정 장비와의 통신 절차
+## 「검사와 보정」
+## `검사와 보정`
+## 공정과 설비 <!-- style-exempt -->
+"""
+    assert not lint.lint(text, spec_headings=True)
+
+
+def test_spec_headings_check_parallel_noun_phrases():
+    text = "## 외부 통신 대상과 전송 항목\n## 검사 결과의 보관 기준\n## 시료 식별과 원본 대조 범위\n"
+    assert [f.rule_id for f in lint.lint(text, spec_headings=True)] == ["KRS-1.1-SPEC"] * 3
+
+
+def test_spec_headings_cannot_run_with_morphology_disabled():
+    with pytest.raises(SystemExit) as err:
+        lint.main(["-", "--spec-headings", "--no-morph"])
+    assert err.value.code == 2
+
+
 def test_prose_requirement_is_not_weakened_to_pass_lint():
     text = "동일한 input geometry에서는 동일한 결과가 산출되어야 한다.\n"
     assert not run(text), "본문 요구사항의 '되어야 한다'를 제목 규칙으로 걸었다"
